@@ -142,6 +142,22 @@ details summary::-webkit-details-marker { display: none; }
 .ev time { color: var(--mute); font-size: 12px; font-variant-numeric: tabular-nums; padding-top: 2px; }
 .ev i { display: block; font-style: normal; color: var(--mute); font-size: 13px; }
 body.locked { overflow: hidden; }
+.meter { padding: 0; }
+.meter > summary { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 12px 14px; color: var(--ink); font-size: 14px; }
+.meter > summary b { font-size: 17px; }
+.meter > summary .mv { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--mute); }
+.meter > summary .mv b { display: block; color: var(--ink); line-height: 1.15; }
+.meter .bars { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 8px; }
+.meter .bars i { height: 6px; border-radius: 3px; background: var(--line); }
+.meter.calm .bars i.on { background: var(--mute); } .meter.normal .bars i.on { background: var(--up); }
+.meter.busy .bars i.on { background: var(--warn); } .meter.spike .bars i.on { background: var(--down); }
+.meter.busy .lvw { color: var(--warn); } .meter.spike .lvw { color: var(--down); }
+.meter .body { padding: 0 14px 14px; font-size: 13px; color: var(--mute); }
+.meter .body p { margin: 0 0 8px; }
+.meter table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; margin-bottom: 8px; }
+.meter th, .meter td { text-align: right; padding: 6px 0 6px 8px; border-top: 1px solid var(--line); font-weight: 400; }
+.meter th:first-child, .meter td:first-child { text-align: left; padding-left: 0; }
+.meter tr.cur td { color: var(--ink); font-weight: 600; }
 </style>
 </head>
 <body>
@@ -149,6 +165,10 @@ body.locked { overflow: hidden; }
   <h1><span>Au</span> Gold Alerts</h1>
   <span id="status" class="pill">not set up</span>
 </header>
+
+<details class="card meter" id="spk"><summary><span><b class="lvw" id="spkLv">Next hour</b><br><span class="small" id="spkSub">waiting for the PC</span></span>
+  <span class="mv" id="spkPx"></span><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span></summary>
+  <div class="body" id="spkBody"></div></details>
 
 <div class="tabs" id="tabs">
   <button class="tab sel" data-v="alertsView">Alerts</button>
@@ -425,7 +445,30 @@ async function loadLive() {
   try { LIVE = await gistFile(id, 'live.json'); cfg('live', LIVE); drawLive(); if (SHEET) { drawSheetBody(); await loadCandles(false); drawChart(true); } }
   catch (e) { $('bMeta').textContent = $('tMeta').textContent = (LIVE ? 'showing last copy · ' : '') + e.message; }
 }
-function drawLive() { if (LIVE) { drawBots(); drawTrades(); } }
+function drawLive() { if (LIVE) { drawSpike(); drawBots(); drawTrades(); } }
+
+// ---------------------------------------------------------------- spike meter: size of the next hour, never its direction
+const SPK = { calm: 'Quiet hour likely', normal: 'Normal hour likely', busy: 'Busy hour likely', spike: 'Big move likely' };
+const pct = x => (x * 100 < 1 && x > 0 ? '<1' : Math.round(x * 100)) + '%';
+function drawSpike() {
+  const s = LIVE.spike, f = s && s.now, age = f ? Date.now() / 1000 - f.utc : 1e9;
+  const ok = f && age < 1800, keys = Object.keys(SPK), at = ok ? keys.indexOf(f.level) : -1;
+  $('spk').className = 'card meter ' + (ok ? f.level : '');
+  document.querySelectorAll('#spk .bars i').forEach((b, i) => b.classList.toggle('on', i <= at));
+  $('spkLv').textContent = ok ? SPK[f.level] : 'No reading now';
+  $('spkSub').textContent = ok ? `${hm(f.utc)} to ${hm(f.utc + 3600)} · tap for hit rates`
+    : f ? `last one was for ${hm(f.utc)}; is the PC on?` : !s ? 'the PC has not sent the meter' : 'gold is shut or about to close';
+  $('spkPx').innerHTML = ok ? `<b>~${f.pips}p</b>${f.lo}–${f.hi}p` : '';
+  if (!s) { $('spkBody').innerHTML = ''; return; }
+  const row = k => { const t = s.tested[k], r = s.record[k];
+    return `<tr class="${ok && k === f.level ? 'cur' : ''}"><td>${SPK[k].replace(' likely', '')}</td><td>${pct(t.big)}</td><td>${pct(t.spike)}</td><td>${r.n ? `${r.big} of ${r.n}` : '—'}</td></tr>`; };
+  $('spkBody').innerHTML = (ok ? `<p>Expected high-to-low range of the next hour: about <b>${f.pips} pips</b> (8 in 10 hours land between ${f.lo} and ${f.hi}). It does not say up or down.</p>` +
+      (f.slots.length ? `<p>A usual US news time falls in this hour: ${f.slots.join(', ')} New York.</p>` : '') : '') +
+    `<table><tr><th>When it says</th><th>bot stop*</th><th>spike**</th><th>live*</th></tr>${keys.map(row).join('')}</table>
+    <p>* The hour's range was at least one bot stop (0.2 daily ATR${f ? `, ${f.big_pips} pips now` : ''}). ** The biggest 5% kind of hour${f ? ` (${f.spike_pips} pips or more now)` : ''}.
+    Tested on ${esc(s.years)}, years it had not seen; any hour: ${pct(s.base.big)} and ${pct(s.base.spike)}. Live counts forecasts every 15 minutes, so neighbours overlap.</p>` +
+    (s.recent.length ? `<p>Latest, forecast → what came: ${s.recent.slice(-6).reverse().map(x => `${hm(x.utc)} ${x.pips} → ${x.got}p`).join(' · ')}</p>` : '');
+}
 
 function drawBots() {
   const L = LIVE;
@@ -696,10 +739,11 @@ $('tabs').onclick = e => {
   if (view === 'botsView' || view === 'tradesView') { loadLive(); lvTimer = setInterval(loadLive, 20000); }
 };
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && (view === 'botsView' || view === 'tradesView')) loadLive();
+  if (document.visibilityState === 'visible') loadLive();
 });
 
-showState(); render();
+showState(); render(); loadLive();
+setInterval(() => { if (document.visibilityState === 'visible' && view !== 'botsView' && view !== 'tradesView') loadLive(); }, 60000);
 </script>
 </body>
 </html>
