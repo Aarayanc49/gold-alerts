@@ -358,7 +358,27 @@ async function cfg(k, v) {
   });
 }
 // The raw gist URL has no 60-an-hour API limit; a fresh query string skips the 5-minute CDN cache.
-async function gistFile(id, name) {
+// Every feed file is encrypted on the PC (AES-GCM). The key reaches a paired phone inside its pushes and stays on it.
+async function feedKey() {
+  let k = await cfg('fkey');
+  if (!k) {                                              // an older service worker kept it only inside the alert
+    const a = (await all()).filter(x => x.k).sort((x, y) => y.t - x.t)[0];
+    if (a) { k = a.k; await cfg('fkey', k); }
+  }
+  return k;
+}
+async function unlock(doc, name) {
+  if (!doc || doc.v !== 1 || !doc.ct) return doc;
+  const k = await feedKey();
+  if (!k) throw new Error('locked: this phone gets the key with the next alert');
+  try {
+    const key = await crypto.subtle.importKey('raw', unb64(k), 'AES-GCM', false, ['decrypt']);
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(doc.iv), additionalData: new TextEncoder().encode(name) }, key, unb64(doc.ct));
+    return JSON.parse(new TextDecoder().decode(pt));
+  } catch (_) { throw new Error('locked with another key: wait for the next alert'); }
+}
+async function gistFile(id, name) { return unlock(await gistRaw(id, name), name); }
+async function gistRaw(id, name) {
   try {
     const r = await fetch(`https://gist.githubusercontent.com/Aarayanc49/${id}/raw/${name}?t=${Date.now()}`, { cache: 'no-store' });
     if (r.ok) return JSON.parse(await r.text());

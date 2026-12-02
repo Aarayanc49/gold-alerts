@@ -1,6 +1,6 @@
 // Gold Alerts service worker: shows each push as a notification and keeps a copy in
 // IndexedDB so the app can list everything that arrived, even while it was closed.
-const SHELL = 'gold-alerts-v5';
+const SHELL = 'gold-alerts-v6';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -40,7 +40,9 @@ async function save(a) {
   const d = await db();
   await new Promise((ok, no) => {
     const tx = d.transaction(['alerts', 'config'], 'readwrite');
-    tx.objectStore('alerts').put(a);
+    const { k, ...kept } = a;                            // the key goes to config only, not into the alert list
+    tx.objectStore('alerts').put(kept);
+    if (k) tx.objectStore('config').put(k, 'fkey');
     // the PC sends the levels feed's address inside every push, so it never sits in this repo
     if (a.feed) tx.objectStore('config').put(a.feed, 'feed');
     tx.oncomplete = ok; tx.onerror = () => no(tx.error);
