@@ -60,8 +60,8 @@ textarea { width: 100%; font: 12px/1.35 ui-monospace, Menlo, monospace; backgrou
 .item.unread .it::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--gold); align-self: center; margin-right: -2px; }
 .empty { text-align: center; color: var(--mute); padding: 30px 0; }
 .hide { display: none; }
-.tabs { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--card); border: 1px solid var(--line); border-radius: 11px; padding: 3px; margin-bottom: 12px; }
-.tab { background: transparent; color: var(--mute); font-weight: 600; padding: 8px; border-radius: 8px; }
+.tabs { display: grid; grid-template-columns: repeat(5, 1fr); background: var(--card); border: 1px solid var(--line); border-radius: 11px; padding: 3px; margin-bottom: 12px; }
+.tab { background: transparent; color: var(--mute); font-weight: 600; padding: 8px 2px; border-radius: 8px; font-size: 14px; }
 .tab.sel { background: var(--gold-soft); color: var(--ink); }
 .px { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .px b { font-size: 28px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
@@ -158,6 +158,17 @@ body.locked { overflow: hidden; }
 .meter th, .meter td { text-align: right; padding: 6px 0 6px 8px; border-top: 1px solid var(--line); font-weight: 400; }
 .meter th:first-child, .meter td:first-child { text-align: left; padding-left: 0; }
 .meter tr.cur td { color: var(--ink); font-weight: 600; }
+.story { font-size: 17px; line-height: 1.4; color: var(--ink) !important; margin: 0 !important; }
+.bt { display: grid; grid-template-columns: 62px 64px 1fr; gap: 8px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 13px; align-items: baseline; }
+.bt:first-child { border-top: 0; }
+.bt b { font-size: 14px; } .bt .w { color: var(--mute); }
+.sr { display: grid; grid-template-columns: 74px 1fr auto; gap: 2px 8px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 13px; align-items: baseline; }
+.sr:first-child { border-top: 0; }
+.sr .p { font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; } .sr .w { color: var(--mute); } .sr .c { text-align: right; font-weight: 600; }
+.sr .when { font-weight: 400; white-space: nowrap; }
+.sr .c.no { color: var(--mute); font-weight: 400; }
+.brain h2 { font-size: 15px; margin: 0 0 6px; } .brain .small { margin: 8px 0 0; }
+.brain summary { color: var(--ink); font-size: 15px; font-weight: 600; padding: 0; } .brain details[open] summary { margin-bottom: 6px; }
 </style>
 </head>
 <body>
@@ -173,9 +184,15 @@ body.locked { overflow: hidden; }
 <div class="tabs" id="tabs">
   <button class="tab sel" data-v="alertsView">Alerts</button>
   <button class="tab" data-v="levelsView">Levels</button>
+  <button class="tab" data-v="brainView">Brain</button>
   <button class="tab" data-v="botsView">Bots</button>
   <button class="tab" data-v="tradesView">Trades</button>
 </div>
+
+<section id="brainView" class="hide brain">
+  <div class="card px"><b id="brPrice">—</b><span id="brMeta">loading…</span></div>
+  <div id="brList"><div class="card empty">The brain's reading comes from the PC. Start it with start_phone_alerts.bat.</div></div>
+</section>
 
 <section id="botsView" class="hide">
   <div class="card px"><b id="bPrice">—</b><span id="bMeta">loading…</span></div>
@@ -467,6 +484,47 @@ async function loadLive() {
 }
 function drawLive() { if (LIVE) { drawSpike(); drawBots(); drawTrades(); } }
 
+// ---------------------------------------------------------------- the brain (brain.json): what every timeframe is doing, and hold or break at the levels
+// Written on the PC by market_brain_live.py. A lean with no tested edge is shown grey and says so.
+let BR = null;
+const n2 = x => Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const TFN = { M15: '15m', H1: '1h', H4: '4h', D1: 'yesterday', W1: 'last week' };
+const BRTF = { W1: 'Week', D1: 'Day', H4: '4 hour', H1: '1 hour', M15: '15 min', M5: '5 min' };
+async function loadBrain() {
+  if (!BR) BR = await cfg('brain');
+  drawBrain();
+  const id = await cfg('feed');
+  if (!id) { $('brMeta').textContent = 'waiting for the PC to send the feed address'; return; }
+  try { BR = await gistFile(id, 'brain.json'); cfg('brain', BR); drawBrain(); }
+  catch (e) { $('brMeta').textContent = (BR ? 'showing last copy · ' : '') + (BR || !/no brain|404|missing|not/i.test(e.message) ? e.message : 'the PC has not sent a reading yet'); }
+}
+function brCall(x) {
+  return x.strength === 5 ? `<span class="c ${x.side > 0 ? 'up' : 'dn'}">${x.call === 'breaks' ? 'Breaks' : 'Holds'} ${x.side > 0 ? '▲' : '▼'}</span>`
+    : `<span class="c no">leans ${x.call === 'breaks' ? 'break' : 'hold'}</span>`;
+}
+function drawBrain() {
+  if (!BR) return;
+  const d = BR, age = Date.now() / 1000 - d.utc, q = d.sr, h = [];
+  $('brPrice').textContent = n2(d.price);
+  $('brMeta').innerHTML = age > 600 ? `<span class="dn">old: read ${since(d.utc)}</span><br>is the brain on at the PC?` : `read at ${hm(d.utc)}<br>a normal day: ${d.atr_pips} pips`;
+  h.push(`<div class="card"><p class="story">${esc(d.story)}</p></div>`);
+  if (q) {
+    const one = x => `<div class="sr"><span class="p">${n2(x.price)}</span><span class="w">${x.kind === 'resistance' ? 'Resistance' : 'Support'} ${x.tfs.map(t => TFN[t]).join(' + ')}, touch ${x.touch}<br>${Math.round(Math.abs(x.price - d.price) * 10)} pips away</span>${brCall(x)}</div>`;
+    h.push(`<div class="card"><h2>Hold or break?</h2>${q.near.filter(x => x.price > d.price).map(one).join('')}<div class="now">${n2(d.price)}</div>${q.near.filter(x => x.price <= d.price).map(one).join('')}
+      <p class="small">For the next ${q.pips} pips, as the chart stands now. Green or red = the strongest fifth of calls: right about 53% of the time in years it had not seen, the only ones that paid after costs. Grey = no edge.</p></div>`);
+    const p = q.past;
+    if (p.length) h.push(`<div class="card"><details open><summary>Last touches</summary>${p.slice(0, 8).map(x => `<div class="sr"><span class="p">${n2(x.price)}<br><span class="small when">${Date.now() / 1000 - x.utc < 64800 ? hm(x.utc) : day(x.utc)}</span></span>
+      <span class="w">${esc(x.kind)}, ${esc(x.name)}, touch ${x.touch}<br><span class="${x.result === 'right' ? 'up' : x.result === 'wrong' ? 'dn' : ''}">${x.result === 'open' ? 'still open' : `${x.result} in ${dur(x.mins * 60)}`}</span></span>${brCall(x)}</div>`).join('')}
+      <p class="small">What the brain says for each touch, and which side came first.</p></details></div>`);
+  }
+  h.push(`<div class="card"><h2>Every timeframe now</h2>${d.tf.map(t => `<div class="bt"><span>${BRTF[t.tf]}</span><b class="${t.side > 0 ? 'up' : t.side < 0 ? 'dn' : ''}">${t.side > 0 ? 'Up' : t.side < 0 ? 'Down' : 'Sideways'}</b><span class="w">${esc(t.words)}</span></div>`).join('')}</div>`);
+  if (d.change && d.change.length) h.push(`<div class="card"><h2>What would change this</h2>${d.change.map(x => `<p>${esc(x)}</p>`).join('')}</div>`);
+  if (d.bias) h.push(`<div class="card"><h2>Bias</h2>${[['1h', 'Hour'], ['4h', '4 hours'], ['24h', 'Day']].map(([k, n]) => { const x = d.bias[k]; return x ? `<div class="bt"><span>${n}</span><b class="${x.side > 0 ? 'up' : x.side < 0 ? 'dn' : ''}">${x.side ? (x.side > 0 ? 'Up' : 'Down') : x.strength > 1 ? `Leans ${x.lean > 0 ? 'up' : 'down'}` : 'None'}</b><span class="w">${x.side ? '' : 'No proven edge: '}calls this strong were right ${(+x.hit).toFixed(1)}% of the time.</span></div>` : ''; }).join('')}</div>`);
+  const lv = (d.levels || []).filter(l => l.p_up != null);
+  if (lv.length) h.push(`<div class="card"><h2>Which level comes first</h2>${lv.map(l => `<div class="sr"><span class="p dn">${n2(l.dn)}<br>${100 - l.p_up}%</span><span class="w" style="text-align:center">${esc(l.name)}</span><span class="c up">${n2(l.up)}<br>${l.p_up}%</span></div>`).join('')}<p class="small">By distance only.</p></div>`);
+  $('brList').innerHTML = h.join('');
+}
+
 // ---------------------------------------------------------------- spike meter: size of the next hour, never its direction
 const SPK = { calm: 'Quiet hour likely', normal: 'Normal hour likely', busy: 'Busy hour likely', spike: 'Big move likely' };
 const pct = x => (x * 100 < 1 && x > 0 ? '<1' : Math.round(x * 100)) + '%';
@@ -753,9 +811,10 @@ $('tabs').onclick = e => {
   const t = e.target.closest('.tab'); if (!t) return;
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('sel', x === t));
   view = t.dataset.v;
-  ['alertsView', 'levelsView', 'botsView', 'tradesView'].forEach(v => $(v).classList.toggle('hide', v !== view));
+  ['alertsView', 'levelsView', 'brainView', 'botsView', 'tradesView'].forEach(v => $(v).classList.toggle('hide', v !== view));
   clearInterval(lvTimer);
   if (view === 'levelsView') { loadLevels(); lvTimer = setInterval(loadLevels, 120000); }
+  if (view === 'brainView') { loadBrain(); lvTimer = setInterval(loadBrain, 60000); }
   if (view === 'botsView' || view === 'tradesView') { loadLive(); lvTimer = setInterval(loadLive, 20000); }
 };
 document.addEventListener('visibilitychange', () => {
