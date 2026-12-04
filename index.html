@@ -167,6 +167,12 @@ body.locked { overflow: hidden; }
 .sr .p { font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; } .sr .w { color: var(--mute); } .sr .c { text-align: right; font-weight: 600; }
 .sr .when { font-weight: 400; white-space: nowrap; }
 .sr .c.no { color: var(--mute); font-weight: 400; }
+.today h3 { font-size: 14px; margin: 12px 0 2px; display: flex; justify-content: space-between; gap: 8px; }
+.today h3:first-of-type { margin-top: 4px; }
+.today .st { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 6px; background: color-mix(in srgb, var(--mute) 15%, transparent); color: var(--mute); flex: none; }
+.today .st.signal, .today .st.open { background: var(--gold-soft); color: var(--gold); }
+.today p { margin: 0 0 4px; font-size: 13px; }
+.trg { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 4px 10px; font-size: 13px; font-variant-numeric: tabular-nums; margin: 4px 0; }
 .brain h2 { font-size: 15px; margin: 0 0 6px; } .brain .small { margin: 8px 0 0; }
 .brain summary { color: var(--ink); font-size: 15px; font-weight: 600; padding: 0; } .brain details[open] summary { margin-bottom: 6px; }
 </style>
@@ -502,12 +508,33 @@ function brCall(x) {
   return x.strength === 5 ? `<span class="c ${x.side > 0 ? 'up' : 'dn'}">${x.call === 'breaks' ? 'Breaks' : 'Holds'} ${x.side > 0 ? '▲' : '▼'}</span>`
     : `<span class="c no">leans ${x.call === 'breaks' ? 'break' : 'hold'}</span>`;
 }
+// Today: the strong ways you can do from the PC, each with today's signal, kept on paper (never real orders)
+const SAY_ST = { signal: 'signal', open: 'paper trade on', waiting: 'waiting', none: 'no trade' };
+function todayCard(t) {
+  const P = t.paper, pt = w => { const x = P[w]; return x ? `Paper: ${x.closed} closed${x.closed ? `, ${x.won} won, ${x.total_pct > 0 ? '+' : ''}${x.total_pct}%` : ''}${x.open ? `, ${x.open} open` : ''}.` : ''; };
+  const L = t.levels, h = [`<h2>Today, ${esc(t.date)}</h2>`];
+  h.push(`<h3>Gold support and resistance<span class="st">${L.today.length ? L.today.length + ' strong' : 'watching'}</span></h3><p>${L.today.length ? L.today.map(x => `${esc(x.ist.slice(-8))}: ${esc(x.price)} ${esc(x.kind)} ${esc(x.call)}, ${esc(x.result)}`).join('<br>') : 'No strength-5 call in the last 24 hours. The levels and their calls are below.'}</p>
+    <p class="small">Strong calls so far: ${L.done} scored, ${L.right} right, ${L.pips > 0 ? '+' : ''}${L.pips} pips after cost. Needs about 1,200 to be sure.</p>`);
+  const F = t.fade || [];
+  h.push(`<h3>Fade big US news (US500)<span class="st ${F[0] ? F[0].state : ''}">${F[0] ? SAY_ST[F[0].state] : 'weekend'}</span></h3>` +
+    (t.jobs_friday ? `<p><b>US jobs report today, 7:00 pm IST.</b></p>` : '') + F.map(x => `<p>${esc(x.words)}</p>`).join('') + `<p class="small">Our only strict pass: about +10 bp a trade on 4 US indices, weak in 2026. ${pt('news fade')}</p>`);
+  const D = t.dips || [];
+  h.push(`<h3>Buy index dips<span class="st ${D.some(x => x.state !== 'none') ? 'signal' : ''}">${D.some(x => x.state === 'open') ? 'paper trade on' : D.some(x => x.state === 'signal') ? 'signal' : 'no dip'}</span></h3>` +
+    D.map(x => `<p><b>${esc(x.market)}</b> ${esc(x.words)}</p>`).join('') + `<p class="small">Our steadiest find: about +0.31% a trade since 2023. ${pt('index dip')}</p>`);
+  const T = t.trend || [];
+  h.push(`<h3>12-month trend<span class="st open">${T.length} markets</span></h3><div class="trg">${T.map(x => `<span><b class="${x.side > 0 ? 'up' : x.side < 0 ? 'dn' : ''}">${x.side > 0 ? '▲' : x.side < 0 ? '▼' : '–'}</b> ${esc(x.market)} <span class="small">${x.move12 > 0 ? '+' : ''}${x.move12}%</span></span>`).join('')}</div>
+    <p class="small">Long what rose over the last year, short what fell, sized to its volatility. On 50 markets: +4.9% a year with a 16% worst fall, slow and with bad years. ${pt('12-month trend')}</p>`);
+  if (t.missing && t.missing.length) h.push(`<p class="small">Not in your MT5 Market Watch yet: ${t.missing.map(esc).join(', ')}. Adding them makes MT5 download their prices, so do it on Saturday when markets are shut.</p>`);
+  h.push(`<p class="small">Everything here is on paper. No order is ever sent.</p>`);
+  return `<div class="card today">${h.join('')}</div>`;
+}
 function drawBrain() {
   if (!BR) return;
   const d = BR, age = Date.now() / 1000 - d.utc, q = d.sr, h = [];
   $('brPrice').textContent = n2(d.price);
   $('brMeta').innerHTML = age > 600 ? `<span class="dn">old: read ${since(d.utc)}</span><br>is the brain on at the PC?` : `read at ${hm(d.utc)}<br>a normal day: ${d.atr_pips} pips`;
   h.push(`<div class="card"><p class="story">${esc(d.story)}</p></div>`);
+  if (d.today) h.push(todayCard(d.today));
   if (q) {
     const one = x => `<div class="sr"><span class="p">${n2(x.price)}</span><span class="w">${x.kind === 'resistance' ? 'Resistance' : 'Support'} ${x.tfs.map(t => TFN[t]).join(' + ')}, touch ${x.touch}<br>${Math.round(Math.abs(x.price - d.price) * 10)} pips away</span>${brCall(x)}</div>`;
     h.push(`<div class="card"><h2>Hold or break?</h2>${q.near.filter(x => x.price > d.price).map(one).join('')}<div class="now">${n2(d.price)}</div>${q.near.filter(x => x.price <= d.price).map(one).join('')}
