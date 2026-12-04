@@ -181,6 +181,12 @@ body.locked { overflow: hidden; }
 .zs { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 6px; background: color-mix(in srgb, var(--mute) 14%, transparent); color: var(--mute); margin-left: 4px; white-space: nowrap; }
 .zs.go { background: var(--gold-soft); color: var(--gold); } .zs.ok { background: color-mix(in srgb, var(--up) 15%, transparent); color: var(--up); }
 .brain h2 { font-size: 15px; margin: 0 0 6px; } .brain .small { margin: 8px 0 0; }
+.lc .chips { margin-top: 0; }
+.lc .chart { height: 46vh; min-height: 260px; margin-bottom: 4px; }
+.lcs { font-size: 12px; color: var(--mute); text-align: center; margin: 0 0 12px !important; min-height: 16px; line-height: 1.5; }
+.lcs i { font-style: normal; display: inline-block; width: 14px; height: 0; border-top: 2px dashed; vertical-align: middle; margin: 0 3px 0 8px; }
+.lcs i.s { border-top-style: solid; } .lcs i.d { border-top-style: dotted; }
+[data-zt] { cursor: pointer; }
 .brain summary { color: var(--ink); font-size: 15px; font-weight: 600; padding: 0; } .brain details[open] summary { margin-bottom: 6px; }
 </style>
 </head>
@@ -210,6 +216,7 @@ body.locked { overflow: hidden; }
 
 <section id="zoneView" class="hide brain">
   <div class="card px"><b id="zPrice">—</b><span id="zMeta">loading…</span></div>
+  <div class="lc"><div class="chips" id="zTfs"></div><div id="zChart" class="chart"></div><p class="lcs" id="zLs"></p></div>
   <div id="zList"><div class="card empty">Bot 9 ZONE BREAK's zones and trades come from the PC.</div></div>
 </section>
 
@@ -235,6 +242,7 @@ body.locked { overflow: hidden; }
 
 <section id="levelsView" class="hide">
   <div class="card px"><b id="lvPrice">—</b><span id="lvMeta">loading levels…</span></div>
+  <div class="lc"><div class="chips" id="lTfs"></div><div id="lChart" class="chart"></div><p class="lcs" id="lLs"></p></div>
   <input type="search" id="lvSearch" placeholder="Search: 3850, FVG, TURTLE, session…" autocomplete="off">
   <div class="chips" id="lvBots"></div>
   <div class="card" id="lvList"><div class="empty">Levels arrive with the next alert from the PC.</div></div>
@@ -427,24 +435,36 @@ async function gistRaw(id, name) {
 }
 async function loadLevels() {
   if (!LV) LV = await cfg('levels');                     // last copy, so it opens instantly / offline
+  if (!ZN) ZN = await cfg('zone');                       // bot 9's zones are levels too
   drawLevels();
   const id = await cfg('feed');
   if (!id) { $('lvMeta').textContent = 'waiting for the PC to send the levels address'; return; }
   try { LV = await gistFile(id, 'levels.json'); cfg('levels', LV); drawLevels(); }
   catch (e) { $('lvMeta').textContent = (LV ? 'showing last copy · ' : '') + e.message; }
 }
-function drawLevels() {
-  if (!LV) return;
-  const bid = LV.bid, nearP = LV.near_p || 30;
-  $('lvPrice').textContent = bid.toFixed(2);
-  const tr = LV.trend || {};
-  $('lvMeta').innerHTML = `updated ${ago(LV.t)} ago` + (tr.h1_bias !== undefined ? `<br>H1 ${tr.h1_bias > 0 ? 'up' : tr.h1_bias < 0 ? 'down' : 'flat'} · 1d ${(+tr.d1).toFixed(0)} · 5d ${(+tr.d5).toFixed(0)}` : '');
-  const bots = ['All', ...new Set(LV.levels.flatMap(x => x.bots || []))];
-  $('lvBots').innerHTML = bots.map(b => `<button class="chip ${b === lvBot ? 'sel' : ''}" data-b="${esc(b)}">${esc(b)}</button>`).join('');
+// every bot's levels (levels.json) plus bot 9's zones (its own board, fresher over the live line)
+function lvAll() {
+  const z = ((ZN && ZN.board && ZN.board.levels) || []).map(x => ({ price: x.price, bots: ['9 ZONE BREAK'], zone: x,
+    labels: [`9 ZONE BREAK ${x.role === 'resistance' ? 'resistance' : 'support'}, ${x.type}${x.state !== 'waiting' ? ' · ' + x.state : ''}`] }));
+  return ((LV && LV.levels) || []).concat(z);
+}
+function lvRows() {
   const q = $('lvSearch').value.trim().toLowerCase();
-  const rows = LV.levels.filter(x => (lvBot === 'All' || (x.bots || []).includes(lvBot)) &&
+  return lvAll().filter(x => (lvBot === 'All' || (x.bots || []).includes(lvBot)) &&
     (!q || x.price.toFixed(2).includes(q) || x.labels.join(' ').toLowerCase().includes(q) || (x.bb && String(x.bb.state).toLowerCase().includes(q))))
     .sort((a, b) => b.price - a.price);
+}
+const lvBid = () => (LC && LC.live && LC.bid) || (LV && LV.bid);
+function drawLevels() {
+  if (!LV) return;
+  const bid = lvBid(), nearP = LV.near_p || 30;
+  $('lvPrice').textContent = n2(bid);
+  const tr = LV.trend || {};
+  $('lvMeta').innerHTML = `levels updated ${ago(LV.t)} ago` + (tr.h1_bias !== undefined ? `<br>H1 ${tr.h1_bias > 0 ? 'up' : tr.h1_bias < 0 ? 'down' : 'flat'} · 1d ${(+tr.d1).toFixed(0)} · 5d ${(+tr.d5).toFixed(0)}` : '');
+  const bots = ['All', ...new Set(lvAll().flatMap(x => x.bots || []))];
+  $('lvBots').innerHTML = bots.map(b => `<button class="chip ${b === lvBot ? 'sel' : ''}" data-b="${esc(b)}">${esc(b)}</button>`).join('');
+  const rows = lvRows();
+  if (LC && LC.kind === 'levels') liveOverlays();
   let html = '', marked = false;
   for (const x of rows) {
     if (!marked && x.price < bid) { html += `<div class="now">price ${bid.toFixed(2)}</div>`; marked = true; }
@@ -506,24 +526,29 @@ function drawLive() { if (LIVE) { drawSpike(); drawBots(); drawTrades(); } }
 // ---------------------------------------------------------------- bot 9 ZONE BREAK (zone.json): its own zones, setups and trades, kept apart from the other bots
 let ZN = null;
 async function loadZone() {
-  if (!ZN) ZN = await cfg('zone');
+  if (!ZN || ZN.partial) ZN = (await cfg('zone')) || ZN;
   drawZone();
   const id = await cfg('feed');
   if (!id) { $('zMeta').textContent = 'waiting for the PC to send the feed address'; return; }
-  try { ZN = await gistFile(id, 'zone.json'); cfg('zone', ZN); drawZone(); }
+  try {
+    ZN = await gistFile(id, 'zone.json'); cfg('zone', ZN);
+    if (LC && LC.zb && LC.zb.t > ZN.t) ZN.board = LC.zb.board;           // the live line's board is newer
+    if (LC && LC.live && LC.open) ZN.open = LC.open;
+    drawZone(); if (LC && LC.kind === 'zone') liveOverlays();
+  }
   catch (e) { $('zMeta').textContent = (ZN ? 'showing last copy · ' : '') + e.message; }
 }
 const ZGO = ['holding', 'setup fired', 'broke through'], ZOK = ['at the zone', 'touched'];
 function drawZone() {
   const z = ZN; if (!z) return;
   const b = z.board || {}, st = z.status || {}, h = [], old = Date.now() / 1000 - z.t > 900;
-  $('zPrice').textContent = n2(b.price || z.bid);
+  $('zPrice').textContent = n2((LC && LC.live && LC.bid) || b.price || z.bid);
   $('zMeta').innerHTML = (z.running ? `<span class="up">bot ${z.running === 'live' ? 'trading the demo' : 'watching only'}</span>` : '<span class="dn">bot is off on the PC</span>') +
     `<br>4h trend ${b.trend > 0 ? 'up: longs only' : b.trend < 0 ? 'down: shorts only' : 'flat'}` + (old ? `<br><span class="dn">sent ${since(z.t)}</span>` : '');
   const S = z.stats || {};
   h.push(`<div class="card"><div class="sum"><div><b>${money(z.ledger)}</b><span>its ledger</span></div><div><b class="${pc(S.floating)}">${usd(S.floating || 0)}</b><span>open now</span></div><div><b>${S.n || 0}</b><span>trades${S.n ? `, ${S.won} won` : ''}</span></div></div>
     <p class="small" style="margin:8px 0 0">Bot 9 ZONE BREAK only, kept apart from the other bots. ${S.n ? `Closed so far: ${sgn(S.pips, 0)} pips, ${usd(S.usd)}.` : 'No closed trade yet.'}</p></div>`);
-  if ((z.open || []).length) h.push(`<div class="card"><h2>Open</h2>${z.open.map(t => `<div class="zl hot"><span class="p">${sideTag(t.side)}</span><span class="w">${n2(t.entry)} → ${n2(t.now)}<br>stop ${n2(t.sl)}${t.be ? ' (at entry)' : ''} · target ${n2(t.tp)}</span><span class="d ${pc(t.pips)}"><b>${sgn(t.pips, 0)}p</b><br>${usd(t.usd)}</span>
+  if ((z.open || []).length) h.push(`<div class="card"><h2>Open <span class="small">tap one for its chart</span></h2>${z.open.map(t => `<div class="zl hot" data-zt="${t.ticket}"><span class="p">${sideTag(t.side)}</span><span class="w">${n2(t.entry)} → ${n2(t.now)}<br>stop ${n2(t.sl)}${t.be ? ' (at entry)' : ''} · target ${n2(t.tp)}</span><span class="d ${pc(t.pips)}"><b>${sgn(t.pips, 0)}p</b><br>${usd(t.usd)}</span>
     <span class="x">${esc(t.zone || '')} ${t.zone_px ? n2(t.zone_px) : ''} · opened ${hm(t.t_open)}</span></div>`).join('')}</div>`);
   const L = b.levels || [], row = x => { const go = ZGO.includes(x.state), okk = ZOK.includes(x.state);
     return `<div class="zl${go ? ' hot' : ''}"><span class="p">${n2(x.price)}</span><span class="w">${x.role === 'resistance' ? 'Resistance' : 'Support'}, ${esc(x.type)}${x.state !== 'waiting' ? `<span class="zs ${go ? 'go' : okk ? 'ok' : ''}">${esc(x.state)}</span>` : ''}</span><span class="d">${sgn(x.dist_p, 0)}p</span>${x.detail ? `<span class="x">${esc(x.detail)}</span>` : ''}</div>`; };
@@ -532,11 +557,265 @@ function drawZone() {
   const U = z.setups || [];
   h.push(`<div class="card"><h2>Setups</h2>${U.length ? U.map(x => `<div class="th"><time>${hm(x.t)}</time><span>${sideTag(x.side)} ${esc(x.zone)} ${n2(x.zone_px)}: ${esc(x.action)}</span></div>`).join('') : '<p>None yet. They come a few times a day.</p>'}</div>`);
   const C = z.closed || [];
-  if (C.length) h.push(`<div class="card"><h2>Closed trades</h2>${C.slice(0, 30).map(c => `<div class="cl"><span>${sideTag(c.side)} ${esc(c.zone || '')} · ${esc(c.how)}<br><span class="m">${day(c.t)} ${hm(c.t)} · ${n2(c.entry)} → ${n2(c.exit)}</span></span><span class="r ${pc(c.usd)}">${sgn(c.pips, 0)}p<br>${usd(c.usd)}</span></div>`).join('')}</div>`);
+  if (C.length) h.push(`<div class="card"><h2>Closed trades <span class="small">tap one for its chart</span></h2>${C.slice(0, 30).map(c => `<div class="cl" data-zt="${c.ticket}"><span>${sideTag(c.side)} ${esc(c.zone || '')} · ${esc(c.how)}<br><span class="m">${day(c.t)} ${hm(c.t)} · ${n2(c.entry)} → ${n2(c.exit)}</span></span><span class="r ${pc(c.usd)}">${sgn(c.pips, 0)}p<br>${usd(c.usd)}</span></div>`).join('')}</div>`);
   const R = z.rule || {};
   h.push(`<div class="card"><p class="small" style="margin:0">Rules: stop ${R.stop_atr} of a day's range (${Math.round((R.stop_atr || 0) * (b.atr_pips || 0))} pips now), target ${R.target_r}R, stop to entry at ${R.be_r}R, out after ${(R.hold_min || 0) / 60}h, flat before the nightly break, ${(R.risk || 0) * 100}% risk, at most ${R.max_open} open. History: about +11 pips a trade since 2012, 3 in 10 won; the weeks since 24 Oct were slightly negative. Demo only.</p></div>`);
   $('zList').innerHTML = h.join('');
 }
+
+// ---------------------------------------------------------------- live charts (Zones and Levels tabs): the price every second over the PC's own line
+// scripts/live_line.py serves MT5's bars, bot 9's open trades and its zones through a Cloudflare tunnel, every answer
+// sealed with the feed key; its address arrives sealed in the gist (line.json). With the line off, the chart falls back
+// to the candles in the gist, about a minute behind.
+const LTF = [['M1', 60], ['M5', 300], ['M15', 900], ['H1', 3600], ['H4', 14400]];
+const LTF_PICK = { zone: 300, levels: 900 };
+const ZSHORT = { 'H1 swing': 'H1', 'H4 swing': 'H4', 'D1 swing': 'D1', "yesterday's high": 'YH', "yesterday's low": 'YL' };
+const zShort = ty => String(ty || '').split(' + ').map(x => ZSHORT[x] || x).join('+');
+let LINE = null, LC = null, lineAsk = 0;
+
+async function lineUrl(force) {
+  if (!LINE) LINE = await cfg('line');
+  const now = Date.now() / 1000;
+  if (!LINE || (force && now - lineAsk > 20)) {           // a restarted tunnel has a new address: ask the gist again
+    lineAsk = now;
+    const id = await cfg('feed');
+    if (id) try { LINE = { ...(await gistFile(id, 'line.json')), got: now }; cfg('line', LINE); } catch (_) {}
+  }
+  return LINE && LINE.url;
+}
+async function lineGet(path, name) {
+  const u = await lineUrl(false);
+  if (!u) throw new Error('line off');
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 4000);
+  try {
+    const r = await fetch(`${u}/${path}`, { cache: 'no-store', signal: ac.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const doc = await r.json();
+    if (!doc || doc.v !== 1 || !doc.ct) throw new Error('not sealed');      // only a sealed answer is believed
+    return await unlock(doc, name);
+  } finally { clearTimeout(to); }
+}
+
+async function liveOpen(kind) {
+  liveClose();
+  const host = $(kind === 'zone' ? 'zChart' : 'lChart'), st = $(kind === 'zone' ? 'zLs' : 'lLs');
+  const me = LC = { kind, host, st, tf: LTF_PICK[kind], lines: [], bars: [], last: 0, off: 7200, fails: 0, busy: false, live: false, focus: null, need: null, zv: 0, skip: 0, loading: 0 };
+  liveTfs();
+  st.textContent = 'loading the chart…';
+  try { await chartLib(); } catch (e) { st.textContent = e.message; return; }
+  if (!LINE || Date.now() / 1000 - (LINE.got || 0) > 300) await lineUrl(true);   // the tunnel's address may have changed
+  if (LC !== me) return;                                    // left the tab meanwhile
+  me.ch = LightweightCharts.createChart(host, {
+    autoSize: true, layout: { background: { color: css('--card') }, textColor: css('--mute'), fontSize: 11 },
+    grid: { vertLines: { color: css('--line') }, horzLines: { color: css('--line') } },
+    rightPriceScale: { borderColor: css('--line') }, timeScale: { borderColor: css('--line'), timeVisible: true, secondsVisible: false, rightOffset: 4 },
+    crosshair: { mode: 0 }, handleScale: { axisPressedMouseMove: true },
+  });
+  me.cs = me.ch.addCandlestickSeries({ upColor: css('--up'), downColor: css('--down'), wickUpColor: css('--up'), wickDownColor: css('--down'), borderVisible: false,
+    autoscaleInfoProvider: base => {                         // keep a trade's stop, target and exit on screen
+      const r = base();
+      if (r && me.keep && me.keep.length) { r.priceRange.minValue = Math.min(r.priceRange.minValue, ...me.keep); r.priceRange.maxValue = Math.max(r.priceRange.maxValue, ...me.keep); }
+      return r;
+    } });
+  me.busy = true;
+  try { await liveHistory(true); } finally { me.busy = false; }
+  if (LC !== me) return;
+  me.timer = setInterval(liveTick, 1000);
+}
+function liveClose() {
+  if (!LC) return;
+  clearInterval(LC.timer);
+  if (LC.ch) LC.ch.remove();
+  LC = null;
+}
+function liveTfs() {
+  const me = LC; if (!me) return;
+  $(me.kind === 'zone' ? 'zTfs' : 'lTfs').innerHTML = LTF.map(([n, s]) => `<button class="chip ${s === me.tf ? 'sel' : ''}" data-ltf="${s}">${n}</button>`).join('') +
+    (me.focus ? `<button class="chip sel" data-ltf="all">✕ this trade</button>` : '');
+}
+const asBar = b => ({ time: b[0] + TZ, open: b[1], high: b[2], low: b[3], close: b[4] });
+
+async function liveHistory(fit) {
+  const me = LC; if (!me || !me.cs) return;
+  const tf = me.tf, n = me.need || (tf <= 300 ? 900 : 600);
+  let bars = null;
+  me.loading = (me.loading || 0) + 1;                       // the per-second updates wait while bars are fetched
+  try {
+    try { const d = await lineGet(`bars?tf=${tf}&n=${n}`, 'bars'); bars = d.bars; me.off = d.srv_off; me.live = true; me.fails = 0; }
+    catch (_) {
+      me.live = false;
+      try {
+        if (!LIVE) LIVE = await cfg('live');
+        if (LIVE) { await loadCandles(true); bars = barsFor(tf).map(b => [b.time, b.open, b.high, b.low, b.close]); me.off = LIVE.srv_off || 7200; }
+      } catch (_) {}
+    }
+  } finally { me.loading--; }
+  if (LC !== me || me.tf !== tf) return;
+  me.histT = Date.now() / 1000;
+  if (!bars || !bars.length) { me.st.textContent = 'No candles: is the PC on?'; return; }
+  const keep = !fit && me.bars.length ? me.ch.timeScale().getVisibleRange() : null;
+  me.bars = bars; me.last = bars[bars.length - 1][0];
+  me.cs.setData(bars.map(asBar));
+  liveOverlays();
+  if (keep) me.ch.timeScale().setVisibleRange(keep); else liveRange();
+  liveStatus();
+}
+
+async function liveTick() {
+  const me = LC;
+  if (!me || !me.cs || me.busy || me.loading || document.visibilityState !== 'visible') return;
+  if (me.fails > 5 && ++me.skip % 5) return;               // line down: knock every 5 s, not every second
+  me.busy = true;
+  try {
+    const d = await lineGet(`tick?tf=${me.tf}`, 'tick');
+    if (LC !== me || d.tf !== me.tf) return;
+    me.fails = 0; me.off = d.srv_off; me.bid = d.bid; me.tickT = d.tick_t;
+    if (!me.live || (d.bars.length && d.bars[0][0] > me.last + me.tf)) {   // back on the line, or bars missed while asleep
+      me.live = true; await liveHistory(true); return;
+    }
+    for (const b of d.bars) if (b[0] >= me.last) {
+      me.cs.update(asBar(b)); me.last = b[0];
+      if (me.bars.length && me.bars[me.bars.length - 1][0] === b[0]) me.bars[me.bars.length - 1] = b; else me.bars.push(b);
+    }
+    if (d.bid) $(me.kind === 'zone' ? 'zPrice' : 'lvPrice').textContent = n2(d.bid);
+    const okey = JSON.stringify(d.open.map(t => [t.ticket, t.sl, t.tp]));
+    const fewer = me.open && me.open.length > d.open.length;
+    me.open = d.open;
+    if (ZN) {
+      ZN.open = d.open;
+      if (ZN.stats) ZN.stats.floating = d.open.reduce((a, t) => a + t.usd, 0);
+      if (me.kind === 'zone' && (d.open.length || fewer)) drawZone();          // open P&L every second
+    }
+    if (fewer) loadZone();                                   // a trade closed: fetch its record
+    if (okey !== me.okey) { me.okey = okey; liveOverlays(); }
+    if (d.zv && d.zv !== me.zv) { me.zv = d.zv; liveZones(); }
+    if (me.kind === 'levels' && Date.now() / 1000 - (me.lvT || 0) > 10) { me.lvT = Date.now() / 1000; drawLevels(); }
+  } catch (_) {
+    if (LC !== me) return;
+    me.fails++; me.skip = 0;
+    if (me.fails >= 3) lineUrl(true);                       // at most every 20 s: a restarted tunnel has a new address
+    if (me.fails >= 3) me.live = false;
+    if (!me.live && Date.now() / 1000 - (me.histT || 0) > 30) await liveHistory(false);   // the gist's copy meanwhile
+  } finally {
+    if (LC === me) { me.busy = false; liveStatus(); }
+  }
+}
+
+async function liveZones() {
+  const me = LC;
+  try {
+    const z = await lineGet('zones', 'zones');
+    if (!z.board) return;
+    if (LC === me) me.zb = z;
+    if (ZN) { ZN.board = z.board; if (z.status) ZN.status = z.status; }
+    else ZN = { t: z.t, board: z.board, open: [], closed: [], stats: {}, partial: true };
+    if (view === 'zoneView' && !ZN.partial) drawZone();
+    if (view === 'levelsView') drawLevels();
+    if (LC === me) liveOverlays();
+  } catch (_) {}
+}
+
+function liveStatus() {
+  const me = LC; if (!me) return;
+  const tfn = (LTF.find(x => x[1] === me.tf) || ['?'])[0], now = Date.now() / 1000;
+  const sup = me.kind === 'zone'
+    ? `<br><i style="color:var(--up)"></i>support <i style="color:var(--down)"></i>resistance <i class="s" style="color:var(--gold)"></i>setup in play <i class="d"></i>used twice`
+    : `<br><i class="s" style="color:var(--gold)"></i>within ${(LV && LV.near_p) || 30} pips <i></i>other levels`;
+  if (me.live) {
+    const lag = me.tickT ? now - me.tickT : 0;
+    me.st.innerHTML = `<span class="up">●</span> live from the PC, every second · ${tfn} · ` +
+      (lag > 180 ? `no price for ${dur(lag)}: market shut?` : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })) + sup;
+  } else {
+    me.st.innerHTML = `<span class="dn">●</span> live line off${me.fails ? ', retrying' : ''}: showing the gist's copy, about a minute behind · ${tfn}<br>Is live_line.py running on the PC?`;
+  }
+}
+
+function zTrade(tk) {
+  const all = [...((LC && LC.open) || (ZN && ZN.open) || []).map(t => ({ ...t, open: true })), ...((ZN && ZN.closed) || [])];
+  return all.find(t => t.ticket == tk);
+}
+function liveSnap(t) {                                       // a marker must sit on a candle that exists
+  const me = LC, B = me.bars;
+  if (!B.length || t < B[0][0] || t >= me.last + me.tf) return null;
+  const k = Math.floor((t + me.off) / me.tf) * me.tf - me.off;
+  let lo = 0, hi = B.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (B[m][0] <= k) lo = m; else hi = m - 1; }
+  return B[lo][0] + TZ;
+}
+function liveOverlays() {
+  const me = LC; if (!me || !me.cs) return;
+  me.lines.forEach(l => me.cs.removePriceLine(l)); me.lines = []; me.keep = [];
+  const line = (price, color, title, style = 2, width = 1, axis = true) =>
+    price && me.lines.push(me.cs.createPriceLine({ price, color, title, lineWidth: width, lineStyle: style, axisLabelVisible: axis }));
+  const mk = [];
+  if (me.kind === 'zone') {
+    const f = me.focus ? zTrade(me.focus) : null;
+    for (const z of (ZN && ZN.board && ZN.board.levels) || []) {
+      const used = z.state === 'used', hot = ZGO.includes(z.state);
+      const mine = f && f.zone_px && Math.abs(f.zone_px - z.price) < 0.05;
+      line(z.price, hot || mine ? css('--gold') : used ? css('--mute') : z.role === 'resistance' ? css('--down') : css('--up'),
+        zShort(z.type) + (hot ? ' ' + z.state : ''), hot || mine ? 0 : used ? 1 : 2, hot || mine ? 2 : 1, !used);
+    }
+    const trades = [...((me.open || (ZN && ZN.open) || []).map(t => ({ ...t, open: true }))), ...((ZN && ZN.closed) || [])];
+    for (const t of trades) {
+      const L = t.side === 'LONG', a = liveSnap(t.t_open), b = !t.open && liveSnap(t.t);
+      if (a) mk.push({ time: a, position: L ? 'belowBar' : 'aboveBar', color: L ? css('--up') : css('--down'), shape: L ? 'arrowUp' : 'arrowDown', text: (L ? 'Buy ' : 'Sell ') + n2(t.entry) });
+      if (b) mk.push({ time: b, position: L ? 'aboveBar' : 'belowBar', color: t.usd >= 0 ? css('--up') : css('--down'), shape: 'circle', text: `${sgn(t.pips)}p` });
+    }
+    for (const t of f ? [f] : trades.filter(t => t.open)) {     // the tapped trade, else every open one
+      line(t.entry, css('--ink'), (t.side === 'LONG' ? 'buy ' : 'sell ') + t.lots, 0);
+      const sl = t.open ? t.sl : t.sl0, tp = t.open ? t.tp : t.tp0;
+      me.keep.push(...[t.entry, sl, tp, t.open ? null : t.exit].filter(x => x));
+      line(sl, t.be ? css('--gold') : css('--down'), t.be ? 'stop at entry' : 'stop', 2, 2);
+      line(tp, css('--up'), 'target', 2, 2);
+      if (!t.open) line(t.exit, t.usd >= 0 ? css('--up') : css('--down'), `exit ${sgn(t.pips)}p`, 0, 2);
+      if (f && f.zone_px && !(ZN && ZN.board && (ZN.board.levels || []).some(z => Math.abs(z.price - f.zone_px) < 0.05))) line(f.zone_px, css('--gold'), zShort(f.zone) || 'its zone', 0, 2);
+    }
+  } else {
+    const bid = lvBid(), nearP = (LV && LV.near_p) || 30;
+    for (const x of lvRows()) {
+      const near = bid && Math.abs(x.price - bid) / 0.1 <= nearP;
+      const who = x.bots.length > 1 ? `${x.bots.length} bots` : String(x.bots[0] || '').replace(/^\d+ /, '').split(' ')[0];
+      line(x.price, near ? css('--gold') : css('--mute'), x.zone ? `Z9 ${zShort(x.zone.type)}` : who, near ? 0 : 2, near ? 2 : 1, true);
+    }
+  }
+  mk.sort((a, b) => a.time - b.time);
+  me.cs.setMarkers(mk);
+}
+function liveRange() {
+  const me = LC; if (!me || !me.bars.length) return;
+  const f = me.focus && zTrade(me.focus), first = me.bars[0][0];
+  if (f) {
+    const end = f.open ? me.last : f.t, pad = Math.max((end - f.t_open) * 0.4, 25 * me.tf);
+    me.ch.timeScale().setVisibleRange({ from: Math.max(first, f.t_open - pad) + TZ, to: Math.min(end + pad, me.last) + TZ });
+  } else me.ch.timeScale().setVisibleRange({ from: Math.max(first, me.last - 110 * me.tf) + TZ, to: me.last + TZ });
+}
+function liveNeed() {                                       // bars enough to reach back to the tapped trade
+  const me = LC, f = me.focus && zTrade(me.focus);
+  if (!f) { me.need = null; return; }
+  const back = Date.now() / 1000 - f.t_open + Math.max(((f.t || Date.now() / 1000) - f.t_open) * 0.5, 40 * me.tf);
+  me.need = Math.min(5000, Math.ceil(back / me.tf) + 20);
+}
+function liveFocus(tk) {
+  const me = LC, f = zTrade(tk);
+  if (!me || !me.cs || !f) return;
+  me.focus = tk;
+  const hold = (f.open ? Date.now() / 1000 : f.t) - f.t_open, back = Date.now() / 1000 - f.t_open;
+  let i = hold < 3600 ? 0 : hold < 6 * 3600 ? 1 : 2;
+  while (i < LTF.length - 1 && back / LTF[i][1] > 4500) i++;   // an old trade on a fine timeframe would be too many bars
+  me.tf = LTF[i][1]; liveNeed(); liveTfs();
+  me.host.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  liveHistory(true);
+}
+document.addEventListener('click', e => {
+  const z = e.target.closest('[data-zt]'), c = e.target.closest('[data-ltf]');
+  if (z) liveFocus(z.dataset.zt);
+  if (c && LC) {
+    if (c.dataset.ltf === 'all') { LC.focus = null; LC.need = null; }
+    else { LC.tf = +c.dataset.ltf; LTF_PICK[LC.kind] = LC.tf; liveNeed(); }
+    liveTfs(); liveHistory(true);
+  }
+});
 
 // ---------------------------------------------------------------- the brain (brain.json): what every timeframe is doing, and hold or break at the levels
 // Written on the PC by market_brain_live.py. A lean with no tested edge is shown grey and says so.
@@ -888,9 +1167,10 @@ $('tabs').onclick = e => {
   view = t.dataset.v;
   ['alertsView', 'levelsView', 'brainView', 'zoneView', 'botsView', 'tradesView'].forEach(v => $(v).classList.toggle('hide', v !== view));
   clearInterval(lvTimer);
-  if (view === 'levelsView') { loadLevels(); lvTimer = setInterval(loadLevels, 120000); }
+  liveClose();                                             // a live chart runs only while its tab is on screen
+  if (view === 'levelsView') { loadLevels(); lvTimer = setInterval(loadLevels, 120000); liveOpen('levels'); }
   if (view === 'brainView') { loadBrain(); lvTimer = setInterval(loadBrain, 60000); }
-  if (view === 'zoneView') { loadZone(); lvTimer = setInterval(loadZone, 30000); }
+  if (view === 'zoneView') { loadZone(); lvTimer = setInterval(loadZone, 30000); liveOpen('zone'); }
   if (view === 'botsView' || view === 'tradesView') { loadLive(); lvTimer = setInterval(loadLive, 20000); }
 };
 document.addEventListener('visibilitychange', () => {

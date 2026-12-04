@@ -1,6 +1,6 @@
 // Gold Alerts service worker: shows each push as a notification and keeps a copy in
 // IndexedDB so the app can list everything that arrived, even while it was closed.
-const SHELL = 'gold-alerts-v9';
+const SHELL = 'gold-alerts-v10';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -14,7 +14,9 @@ self.addEventListener('activate', e => {
 });
 
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
+  // only the app's own files and the chart library: the feed and the live line change every second and must never pile up in the cache
+  const u = new URL(e.request.url);
+  if (e.request.method !== 'GET' || !(u.origin === self.location.origin || u.hostname === 'cdn.jsdelivr.net')) return;
   // network first so a new version shows up at once; the cache covers no signal
   e.respondWith(fetch(e.request).then(r => {
     const copy = r.clone();
