@@ -60,8 +60,8 @@ textarea { width: 100%; font: 12px/1.35 ui-monospace, Menlo, monospace; backgrou
 .item.unread .it::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--gold); align-self: center; margin-right: -2px; }
 .empty { text-align: center; color: var(--mute); padding: 30px 0; }
 .hide { display: none; }
-.tabs { display: grid; grid-template-columns: repeat(5, 1fr); background: var(--card); border: 1px solid var(--line); border-radius: 11px; padding: 3px; margin-bottom: 12px; }
-.tab { background: transparent; color: var(--mute); font-weight: 600; padding: 8px 2px; border-radius: 8px; font-size: 14px; }
+.tabs { display: grid; grid-template-columns: repeat(6, 1fr); background: var(--card); border: 1px solid var(--line); border-radius: 11px; padding: 3px; margin-bottom: 12px; }
+.tab { background: transparent; color: var(--mute); font-weight: 600; padding: 8px 1px; border-radius: 8px; font-size: 13px; }
 .tab.sel { background: var(--gold-soft); color: var(--ink); }
 .px { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .px b { font-size: 28px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
@@ -173,6 +173,13 @@ body.locked { overflow: hidden; }
 .today .st.signal, .today .st.open { background: var(--gold-soft); color: var(--gold); }
 .today p { margin: 0 0 4px; font-size: 13px; }
 .trg { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 4px 10px; font-size: 13px; font-variant-numeric: tabular-nums; margin: 4px 0; }
+.zl { display: grid; grid-template-columns: 72px 1fr auto; gap: 2px 8px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; align-items: baseline; }
+.zl:first-child { border-top: 0; }
+.zl .p { font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; } .zl .w { color: var(--mute); } .zl .d { text-align: right; color: var(--mute); font-variant-numeric: tabular-nums; }
+.zl.hot { background: var(--gold-soft); margin: 0 -14px; padding: 8px 14px; }
+.zl .x { grid-column: 2 / -1; color: var(--ink); font-size: 12.5px; }
+.zs { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 6px; background: color-mix(in srgb, var(--mute) 14%, transparent); color: var(--mute); margin-left: 4px; white-space: nowrap; }
+.zs.go { background: var(--gold-soft); color: var(--gold); } .zs.ok { background: color-mix(in srgb, var(--up) 15%, transparent); color: var(--up); }
 .brain h2 { font-size: 15px; margin: 0 0 6px; } .brain .small { margin: 8px 0 0; }
 .brain summary { color: var(--ink); font-size: 15px; font-weight: 600; padding: 0; } .brain details[open] summary { margin-bottom: 6px; }
 </style>
@@ -191,6 +198,7 @@ body.locked { overflow: hidden; }
   <button class="tab sel" data-v="alertsView">Alerts</button>
   <button class="tab" data-v="levelsView">Levels</button>
   <button class="tab" data-v="brainView">Brain</button>
+  <button class="tab" data-v="zoneView">Zones</button>
   <button class="tab" data-v="botsView">Bots</button>
   <button class="tab" data-v="tradesView">Trades</button>
 </div>
@@ -198,6 +206,11 @@ body.locked { overflow: hidden; }
 <section id="brainView" class="hide brain">
   <div class="card px"><b id="brPrice">—</b><span id="brMeta">loading…</span></div>
   <div id="brList"><div class="card empty">The brain's reading comes from the PC. Start it with start_phone_alerts.bat.</div></div>
+</section>
+
+<section id="zoneView" class="hide brain">
+  <div class="card px"><b id="zPrice">—</b><span id="zMeta">loading…</span></div>
+  <div id="zList"><div class="card empty">Bot 9 ZONE BREAK's zones and trades come from the PC.</div></div>
 </section>
 
 <section id="botsView" class="hide">
@@ -489,6 +502,41 @@ async function loadLive() {
   catch (e) { $('bMeta').textContent = $('tMeta').textContent = (LIVE ? 'showing last copy · ' : '') + e.message; }
 }
 function drawLive() { if (LIVE) { drawSpike(); drawBots(); drawTrades(); } }
+
+// ---------------------------------------------------------------- bot 9 ZONE BREAK (zone.json): its own zones, setups and trades, kept apart from the other bots
+let ZN = null;
+async function loadZone() {
+  if (!ZN) ZN = await cfg('zone');
+  drawZone();
+  const id = await cfg('feed');
+  if (!id) { $('zMeta').textContent = 'waiting for the PC to send the feed address'; return; }
+  try { ZN = await gistFile(id, 'zone.json'); cfg('zone', ZN); drawZone(); }
+  catch (e) { $('zMeta').textContent = (ZN ? 'showing last copy · ' : '') + e.message; }
+}
+const ZGO = ['holding', 'setup fired', 'broke through'], ZOK = ['at the zone', 'touched'];
+function drawZone() {
+  const z = ZN; if (!z) return;
+  const b = z.board || {}, st = z.status || {}, h = [], old = Date.now() / 1000 - z.t > 900;
+  $('zPrice').textContent = n2(b.price || z.bid);
+  $('zMeta').innerHTML = (z.running ? `<span class="up">bot ${z.running === 'live' ? 'trading the demo' : 'watching only'}</span>` : '<span class="dn">bot is off on the PC</span>') +
+    `<br>4h trend ${b.trend > 0 ? 'up: longs only' : b.trend < 0 ? 'down: shorts only' : 'flat'}` + (old ? `<br><span class="dn">sent ${since(z.t)}</span>` : '');
+  const S = z.stats || {};
+  h.push(`<div class="card"><div class="sum"><div><b>${money(z.ledger)}</b><span>its ledger</span></div><div><b class="${pc(S.floating)}">${usd(S.floating || 0)}</b><span>open now</span></div><div><b>${S.n || 0}</b><span>trades${S.n ? `, ${S.won} won` : ''}</span></div></div>
+    <p class="small" style="margin:8px 0 0">Bot 9 ZONE BREAK only, kept apart from the other bots. ${S.n ? `Closed so far: ${sgn(S.pips, 0)} pips, ${usd(S.usd)}.` : 'No closed trade yet.'}</p></div>`);
+  if ((z.open || []).length) h.push(`<div class="card"><h2>Open</h2>${z.open.map(t => `<div class="zl hot"><span class="p">${sideTag(t.side)}</span><span class="w">${n2(t.entry)} → ${n2(t.now)}<br>stop ${n2(t.sl)}${t.be ? ' (at entry)' : ''} · target ${n2(t.tp)}</span><span class="d ${pc(t.pips)}"><b>${sgn(t.pips, 0)}p</b><br>${usd(t.usd)}</span>
+    <span class="x">${esc(t.zone || '')} ${t.zone_px ? n2(t.zone_px) : ''} · opened ${hm(t.t_open)}</span></div>`).join('')}</div>`);
+  const L = b.levels || [], row = x => { const go = ZGO.includes(x.state), okk = ZOK.includes(x.state);
+    return `<div class="zl${go ? ' hot' : ''}"><span class="p">${n2(x.price)}</span><span class="w">${x.role === 'resistance' ? 'Resistance' : 'Support'}, ${esc(x.type)}${x.state !== 'waiting' ? `<span class="zs ${go ? 'go' : okk ? 'ok' : ''}">${esc(x.state)}</span>` : ''}</span><span class="d">${sgn(x.dist_p, 0)}p</span>${x.detail ? `<span class="x">${esc(x.detail)}</span>` : ''}</div>`; };
+  h.push(`<div class="card"><h2>All zones (${L.length})</h2>${L.filter(x => x.price > b.price).map(row).join('')}<div class="now">${n2(b.price)}</div>${L.filter(x => x.price <= b.price).map(row).join('')}
+    <p class="small">1-hour, 4-hour and daily swings and yesterday's high and low within ${(1.5 * (b.atr_pips || 0)).toFixed(0)} pips. "Used" means touched twice already: the bot only trades the first two touches. The bot buys when price breaks a zone, holds a higher low above it and breaks again, with the 4-hour trend (mirror for shorts).</p></div>`);
+  const U = z.setups || [];
+  h.push(`<div class="card"><h2>Setups</h2>${U.length ? U.map(x => `<div class="th"><time>${hm(x.t)}</time><span>${sideTag(x.side)} ${esc(x.zone)} ${n2(x.zone_px)}: ${esc(x.action)}</span></div>`).join('') : '<p>None yet. They come a few times a day.</p>'}</div>`);
+  const C = z.closed || [];
+  if (C.length) h.push(`<div class="card"><h2>Closed trades</h2>${C.slice(0, 30).map(c => `<div class="cl"><span>${sideTag(c.side)} ${esc(c.zone || '')} · ${esc(c.how)}<br><span class="m">${day(c.t)} ${hm(c.t)} · ${n2(c.entry)} → ${n2(c.exit)}</span></span><span class="r ${pc(c.usd)}">${sgn(c.pips, 0)}p<br>${usd(c.usd)}</span></div>`).join('')}</div>`);
+  const R = z.rule || {};
+  h.push(`<div class="card"><p class="small" style="margin:0">Rules: stop ${R.stop_atr} of a day's range (${Math.round((R.stop_atr || 0) * (b.atr_pips || 0))} pips now), target ${R.target_r}R, stop to entry at ${R.be_r}R, out after ${(R.hold_min || 0) / 60}h, flat before the nightly break, ${(R.risk || 0) * 100}% risk, at most ${R.max_open} open. History: about +11 pips a trade since 2012, 3 in 10 won; the weeks since 24 Oct were slightly negative. Demo only.</p></div>`);
+  $('zList').innerHTML = h.join('');
+}
 
 // ---------------------------------------------------------------- the brain (brain.json): what every timeframe is doing, and hold or break at the levels
 // Written on the PC by market_brain_live.py. A lean with no tested edge is shown grey and says so.
@@ -838,10 +886,11 @@ $('tabs').onclick = e => {
   const t = e.target.closest('.tab'); if (!t) return;
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('sel', x === t));
   view = t.dataset.v;
-  ['alertsView', 'levelsView', 'brainView', 'botsView', 'tradesView'].forEach(v => $(v).classList.toggle('hide', v !== view));
+  ['alertsView', 'levelsView', 'brainView', 'zoneView', 'botsView', 'tradesView'].forEach(v => $(v).classList.toggle('hide', v !== view));
   clearInterval(lvTimer);
   if (view === 'levelsView') { loadLevels(); lvTimer = setInterval(loadLevels, 120000); }
   if (view === 'brainView') { loadBrain(); lvTimer = setInterval(loadBrain, 60000); }
+  if (view === 'zoneView') { loadZone(); lvTimer = setInterval(loadZone, 30000); }
   if (view === 'botsView' || view === 'tradesView') { loadLive(); lvTimer = setInterval(loadLive, 20000); }
 };
 document.addEventListener('visibilitychange', () => {
