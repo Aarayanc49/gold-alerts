@@ -211,7 +211,7 @@ body.locked { overflow: hidden; }
 
 <section id="brainView" class="hide brain">
   <div class="card px"><b id="brPrice">—</b><span id="brMeta">loading…</span></div>
-  <div id="brList"><div class="card empty">The brain's reading comes from the PC. Start it with start_phone_alerts.bat.</div></div>
+  <div id="clList"><div class="card empty">The brain runs on the PC. Start it with start_claude_brain.bat.</div></div>
 </section>
 
 <section id="zoneView" class="hide brain">
@@ -817,68 +817,51 @@ document.addEventListener('click', e => {
   }
 });
 
-// ---------------------------------------------------------------- the brain (brain.json): what every timeframe is doing, and hold or break at the levels
-// Written on the PC by market_brain_live.py. A lean with no tested edge is shown grey and says so.
-let BR = null;
+// ---------------------------------------------------------------- the brain
 const n2 = x => Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const TFN = { M15: '15m', H1: '1h', H4: '4h', D1: 'yesterday', W1: 'last week' };
 const BRTF = { W1: 'Week', D1: 'Day', H4: '4 hour', H1: '1 hour', M15: '15 min', M5: '5 min' };
+// The Claude desk (claude.json, written on the PC by claude_brain.py): what each agent thinks, the call, and its demo trades.
+let CL = null;
 async function loadBrain() {
-  if (!BR) BR = await cfg('brain');
-  drawBrain();
+  if (!CL) CL = await cfg('claude');
+  drawClaude();
   const id = await cfg('feed');
   if (!id) { $('brMeta').textContent = 'waiting for the PC to send the feed address'; return; }
-  try { BR = await gistFile(id, 'brain.json'); cfg('brain', BR); drawBrain(); }
-  catch (e) { $('brMeta').textContent = (BR ? 'showing last copy · ' : '') + (BR || !/no brain|404|missing|not/i.test(e.message) ? e.message : 'the PC has not sent a reading yet'); }
+  try { CL = await gistFile(id, 'claude.json'); cfg('claude', CL); drawClaude(); }
+  catch (e) { $('brMeta').textContent = (CL ? 'showing last copy · ' : '') + e.message; }
 }
-function brCall(x) {
-  return x.strength === 5 ? `<span class="c ${x.side > 0 ? 'up' : 'dn'}">${x.call === 'breaks' ? 'Breaks' : 'Holds'} ${x.side > 0 ? '▲' : '▼'}</span>`
-    : `<span class="c no">leans ${x.call === 'breaks' ? 'break' : 'hold'}</span>`;
-}
-// Today: the strong ways you can do from the PC, each with today's signal, kept on paper (never real orders)
-const SAY_ST = { signal: 'signal', open: 'paper trade on', waiting: 'waiting', none: 'no trade' };
-function todayCard(t) {
-  const P = t.paper, pt = w => { const x = P[w]; return x ? `Paper: ${x.closed} closed${x.closed ? `, ${x.won} won, ${x.total_pct > 0 ? '+' : ''}${x.total_pct}%` : ''}${x.open ? `, ${x.open} open` : ''}.` : ''; };
-  const L = t.levels, h = [`<h2>Today, ${esc(t.date)}</h2>`];
-  h.push(`<h3>Gold support and resistance<span class="st">${L.today.length ? L.today.length + ' strong' : 'watching'}</span></h3><p>${L.today.length ? L.today.map(x => `${esc(x.ist.slice(-8))}: ${esc(x.price)} ${esc(x.kind)} ${esc(x.call)}, ${esc(x.result)}`).join('<br>') : 'No strength-5 call in the last 24 hours. The levels and their calls are below.'}</p>
-    <p class="small">Strong calls so far: ${L.done} scored, ${L.right} right, ${L.pips > 0 ? '+' : ''}${L.pips} pips after cost. Needs about 1,200 to be sure.</p>`);
-  const F = t.fade || [];
-  h.push(`<h3>Fade big US news (US500)<span class="st ${F[0] ? F[0].state : ''}">${F[0] ? SAY_ST[F[0].state] : 'weekend'}</span></h3>` +
-    (t.jobs_friday ? `<p><b>US jobs report today, 7:00 pm IST.</b></p>` : '') + F.map(x => `<p>${esc(x.words)}</p>`).join('') + `<p class="small">Our only strict pass: about +10 bp a trade on 4 US indices, weak in 2026. ${pt('news fade')}</p>`);
-  const D = t.dips || [];
-  h.push(`<h3>Buy index dips<span class="st ${D.some(x => x.state !== 'none') ? 'signal' : ''}">${D.some(x => x.state === 'open') ? 'paper trade on' : D.some(x => x.state === 'signal') ? 'signal' : 'no dip'}</span></h3>` +
-    D.map(x => `<p><b>${esc(x.market)}</b> ${esc(x.words)}</p>`).join('') + `<p class="small">Our steadiest find: about +0.31% a trade since 2023. ${pt('index dip')}</p>`);
-  const T = t.trend || [];
-  h.push(`<h3>12-month trend<span class="st open">${T.length} markets</span></h3><div class="trg">${T.map(x => `<span><b class="${x.side > 0 ? 'up' : x.side < 0 ? 'dn' : ''}">${x.side > 0 ? '▲' : x.side < 0 ? '▼' : '–'}</b> ${esc(x.market)} <span class="small">${x.move12 > 0 ? '+' : ''}${x.move12}%</span></span>`).join('')}</div>
-    <p class="small">Long what rose over the last year, short what fell, sized to its volatility. On 50 markets: +4.9% a year with a 16% worst fall, slow and with bad years. ${pt('12-month trend')}</p>`);
-  if (t.missing && t.missing.length) h.push(`<p class="small">Not in your MT5 Market Watch yet: ${t.missing.map(esc).join(', ')}. Adding them makes MT5 download their prices, so do it on Saturday when markets are shut.</p>`);
-  h.push(`<p class="small">Everything here is on paper. No order is ever sent.</p>`);
-  return `<div class="card today">${h.join('')}</div>`;
-}
-function drawBrain() {
-  if (!BR) return;
-  const d = BR, age = Date.now() / 1000 - d.utc, q = d.sr, h = [];
-  $('brPrice').textContent = n2(d.price);
-  $('brMeta').innerHTML = age > 600 ? `<span class="dn">old: read ${since(d.utc)}</span><br>is the brain on at the PC?` : `read at ${hm(d.utc)}<br>a normal day: ${d.atr_pips} pips`;
-  h.push(`<div class="card"><p class="story">${esc(d.story)}</p></div>`);
-  if (d.today) h.push(todayCard(d.today));
-  if (q) {
-    const one = x => `<div class="sr"><span class="p">${n2(x.price)}</span><span class="w">${x.kind === 'resistance' ? 'Resistance' : 'Support'} ${x.tfs.map(t => TFN[t]).join(' + ')}, touch ${x.touch}<br>${Math.round(Math.abs(x.price - d.price) * 10)} pips away</span>${brCall(x)}</div>`;
-    h.push(`<div class="card"><h2>Hold or break?</h2>${q.near.filter(x => x.price > d.price).map(one).join('')}<div class="now">${n2(d.price)}</div>${q.near.filter(x => x.price <= d.price).map(one).join('')}
-      <p class="small">For the next ${q.pips} pips, as the chart stands now. Green or red = the strongest fifth of calls: right about 53% of the time in years it had not seen, the only ones that paid after costs. Grey = no edge.</p></div>`);
-    const p = q.past;
-    if (p.length) h.push(`<div class="card"><details open><summary>Last touches</summary>${p.slice(0, 8).map(x => `<div class="sr"><span class="p">${n2(x.price)}<br><span class="small when">${Date.now() / 1000 - x.utc < 64800 ? hm(x.utc) : day(x.utc)}</span></span>
-      <span class="w">${esc(x.kind)}, ${esc(x.name)}, touch ${x.touch}<br><span class="${x.result === 'right' ? 'up' : x.result === 'wrong' ? 'dn' : ''}">${x.result === 'open' ? 'still open' : `${x.result} in ${dur(x.mins * 60)}`}</span></span>${brCall(x)}</div>`).join('')}
-      <p class="small">What the brain says for each touch, and which side came first.</p></details></div>`);
+const CLW = { long: ['Buy', 'up'], short: ['Sell', 'dn'], none: ['No trade', ''], up: ['leans up', 'up'], down: ['leans down', 'dn'] };
+function drawClaude() {
+  if (!CL) return;
+  const d = CL, now = Date.now() / 1000, L = d.last, a = L && L.call, h = [], usd = x => `${x < 0 ? '-' : '+'}$${n2(Math.abs(x))}`;
+  $('brPrice').textContent = d.price == null ? '—' : n2(d.price);
+  $('brMeta').innerHTML = now - d.utc > 300 ? `<span class="dn">old: sent ${since(d.utc)}</span><br>is the brain on at the PC?` : d.busy ? 'they are thinking now' : now - d.tick > 600 ? 'market shut' : `watching<br>automatic calls today: ${d.auto} of ${d.limit[0]}`;
+  if (d.err) h.push(`<div class="card"><p class="dn">${esc(d.err)}</p></div>`);
+  if (a) {
+    const T = a.call !== 'none', r = Math.abs(L.price - a.stop) * 10, w = Math.abs(a.target - L.price) * 10;
+    h.push(`<div class="card"><h2 class="${CLW[a.call][1]}">${CLW[a.call][0]}${T ? ` at ${n2(L.price)}` : ''}</h2><p class="small">Called ${since(L.utc)}, gold at ${n2(L.price)}</p>
+      ${T ? `<p>Stop <b>${n2(a.stop)}</b> (${Math.round(r)} pips), target <b>${n2(a.target)}</b> (${Math.round(w)} pips). Their chance ${Math.round(a.p_win * 100)}%, coin flip ${Math.round(100 * r / (r + w))}%.</p>` : ''}
+      <p>${esc(a.why)}</p><p><b>Against it:</b> ${esc(a.against)}</p><p><b>What would change it:</b> ${esc(a.changes_mind)}</p>
+      ${a.wake_above ? `<p class="small">They look again when a 1-hour candle closes above ${n2(a.wake_above)} or below ${n2(a.wake_below)}.</p>` : ''}</div>`);
   }
-  h.push(`<div class="card"><h2>Every timeframe now</h2>${d.tf.map(t => `<div class="bt"><span>${BRTF[t.tf]}</span><b class="${t.side > 0 ? 'up' : t.side < 0 ? 'dn' : ''}">${t.side > 0 ? 'Up' : t.side < 0 ? 'Down' : 'Sideways'}</b><span class="w">${esc(t.words)}</span></div>`).join('')}</div>`);
-  if (d.change && d.change.length) h.push(`<div class="card"><h2>What would change this</h2>${d.change.map(x => `<p>${esc(x)}</p>`).join('')}</div>`);
-  if (d.bias) h.push(`<div class="card"><h2>Bias</h2>${[['1h', 'Hour'], ['4h', '4 hours'], ['24h', 'Day']].map(([k, n]) => { const x = d.bias[k]; return x ? `<div class="bt"><span>${n}</span><b class="${x.side > 0 ? 'up' : x.side < 0 ? 'dn' : ''}">${x.side ? (x.side > 0 ? 'Up' : 'Down') : x.strength > 1 ? `Leans ${x.lean > 0 ? 'up' : 'down'}` : 'None'}</b><span class="w">${x.side ? '' : 'No proven edge: '}calls this strong were right ${(+x.hit).toFixed(1)}% of the time.</span></div>` : ''; }).join('')}</div>`);
-  const lv = (d.levels || []).filter(l => l.p_up != null);
-  if (lv.length) h.push(`<div class="card"><h2>Which level comes first</h2>${lv.map(l => `<div class="sr"><span class="p dn">${n2(l.dn)}<br>${100 - l.p_up}%</span><span class="w" style="text-align:center">${esc(l.name)}</span><span class="c up">${n2(l.up)}<br>${l.p_up}%</span></div>`).join('')}<p class="small">By distance only.</p></div>`);
-  $('brList').innerHTML = h.join('');
+  const t = d.trader, on = t && d.utc - t.utc < 120;
+  h.push(`<div class="card"><h2>Its trades on the demo</h2>${!on ? '<p class="small dn">The trader is off, so nothing is being placed.</p>' : t.problem ? `<p class="small dn">${esc(t.problem)}</p>` : t.live ? '' : '<p class="small">Watching only, no orders.</p>'}` + (t ? (t.open || []).map(x => `<p>${x.side === 'long' ? 'Bought' : 'Sold'} ${x.lots} lots at ${n2(x.entry)}, stop ${n2(x.stop)}, target ${n2(x.target)}.<br><b class="${x.usd < 0 ? 'dn' : 'up'}">${x.pips > 0 ? '+' : ''}${x.pips} pips, ${usd(x.usd)}</b></p>`).join('') +
+    ((t.closed || []).length ? `<p>${t.closed.length} closed, ${t.wins} won, total ${usd(t.usd)}</p>` + t.closed.slice(-6).reverse().map(x => `<div class="sr"><span class="p">${x.side === 'long' ? 'Buy' : 'Sell'}</span><span class="w">${n2(x.entry)} to ${n2(x.exit)}, ${esc(x.how)}<br>${since(x.out)}</span><span class="c ${x.usd < 0 ? 'dn' : 'up'}">${usd(x.usd)}</span></div>`).join('') : (t.open || []).length ? '' : '<p>No trades yet.</p>') +
+    (t.msgs || []).slice(-3).reverse().map(x => `<p class="small">${hm(x.utc)} ${esc(x.text)}</p>`).join('') : '') + '</div>');
+  if (L) for (const [k, n] of [['judge', 'Head trader (Opus)'], ['chart', 'Chart reader'], ['news', 'News reader']]) {
+    const x = k === 'judge' ? a : L.reports[k]; if (!x) continue;
+    const c = CLW[x.lean === 'none' ? 'none' : x.lean || x.call];
+    h.push(`<div class="card"><details${k === 'judge' ? ' open' : ''}><summary>${n} <span class="small ${c[1]}">${x.lean === 'none' ? 'no lean' : c[0].toLowerCase()}${x.confidence ? `, ${x.confidence}%` : ''}</span></summary>
+      ${(x.notes || []).map(y => `<p>${esc(y)}</p>`).join('')}${x.report ? `<p><b>${esc(x.report)}</b></p>` : ''}${x.invalidation ? `<p class="small">Wrong if: ${esc(x.invalidation)}</p>` : ''}</details></div>`);
+  }
+  const q = d.score || {};
+  if (q.calls) h.push(`<div class="card"><details><summary>Past calls</summary><p class="small">${q.calls} calls: ${q.aside} no trade, ${q.open} open, ${q.finished} finished, ${q.total_r > 0 ? '+' : ''}${q.total_r} R after costs.${q.finished < 100 ? ' Under 100 finished trades, this is mostly luck.' : ''}</p>
+    ${d.rows.slice().reverse().map(x => `<div class="sr"><span class="p">${n2(x.price)}</span><span class="w">${since(x.utc)}<br>${esc(x.end)}${x.r != null ? `, ${x.r}R` : ''}</span><span class="c ${CLW[x.call][1]}">${CLW[x.call][0]}</span></div>`).join('')}</details></div>`);
+  const open = [...document.querySelectorAll('#clList details')].map(x => x.open);
+  $('clList').innerHTML = h.join('');
+  const now2 = document.querySelectorAll('#clList details'); if (open.length === now2.length) now2.forEach((x, i) => { x.open = open[i]; });
 }
-
 // ---------------------------------------------------------------- spike meter: size of the next hour, never its direction
 const SPK = { calm: 'Quiet hour likely', normal: 'Normal hour likely', busy: 'Busy hour likely', spike: 'Big move likely' };
 const pct = x => (x * 100 < 1 && x > 0 ? '<1' : Math.round(x * 100)) + '%';
